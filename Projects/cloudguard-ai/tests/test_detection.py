@@ -1,6 +1,6 @@
 
 from cloudguard.detection import detect_stop_logging
-
+from cloudguard.detection import detect_failed_login_bursts
 
 def test_detect_stop_logging():
     event = {
@@ -40,5 +40,55 @@ def test_ignore_unrelated_event():
     }
 
     alerts = detect_stop_logging([event])
+
+    assert len(alerts) == 0
+
+def make_failed_login(event_id, minute):
+    """Create a synthetic failed login event."""
+
+    return {
+        "eventID": event_id,
+        "eventSource": "signin.amazonaws.com",
+        "eventName": "ConsoleLogin",
+        "eventTime": f"2026-10-26T10:{minute:02d}:00Z",
+        "sourceIPAddress": "192.0.2.10",
+        "responseElements": {
+            "ConsoleLogin": "Failure"
+        }
+    }
+
+
+def test_failed_login_burst():
+    events = [
+        make_failed_login(f"test-{i}", i)
+        for i in range(5)
+    ]
+
+    alerts = detect_failed_login_bursts(events)
+
+    assert len(alerts) == 1
+    assert alerts[0]["rule_id"] == "DET-001"
+    assert alerts[0]["severity"] == "Medium"
+    assert len(alerts[0]["event_ids"]) == 5
+
+
+def test_insufficient_failed_logins():
+    events = [
+        make_failed_login(f"test-{i}", i)
+        for i in range(3)
+    ]
+
+    alerts = detect_failed_login_bursts(events)
+
+    assert len(alerts) == 0
+
+
+def test_failed_logins_outside_time_window():
+    events = [
+        make_failed_login(f"test-{i}", i * 5)
+        for i in range(5)
+    ]
+
+    alerts = detect_failed_login_bursts(events)
 
     assert len(alerts) == 0

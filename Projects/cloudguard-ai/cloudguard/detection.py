@@ -6,6 +6,9 @@ The function work in four stages:
 4. Creates a critical security alert for matching events without a recorded error
 
 """
+# source .venv/bin/activate     
+from collections import defaultdict, deque
+from datetime import datetime, timedelta
 
 def detect_stop_logging(events):
     alerts = []
@@ -34,4 +37,60 @@ def detect_stop_logging(events):
                 
         }
         alerts.append(alert)
+    return alerts
+
+def detect_failed_login_bursts(events, threshold=5, window_minutes=10):
+    # detect repeated failed AWS console login from one IP
+    failed_by_ip = defaultdict(list) # collect failed logins
+    for event in events:
+        if event.get("eventSource") != "signin.amazonaws.com":
+            continue
+        if event.get("eventName") != "ConsoleLogin":
+            continue
+
+        response = event.get("responseElements") or {}
+
+        if not isinstance(response, dict):
+            continue
+        if response.get("ConsoleLogin") != "Failure":
+            continue
+        ip = event.get("sourceIPAddress")
+        time_string = event.get("eventTime")
+
+        if not ip or not isinstance(time_string, str):
+            continue
+        try:
+            timestamp = datetime.fromisoformat(time_string.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+
+        if timestamp.tzinfo is None:
+            continue
+
+        failed_by_ip[ip].append((timestamp, event))
+    alerts = []
+    for ip, records in failed_by_ip.items(): # look for login bursts from each IP
+        records.sort(key=lambda item: item[0])
+        window = deque()
+        for timestamp, event in records:
+            while(
+                window and timestamp - window[0][0] > timedelta(minutes=window_minutes)   
+            ):
+                window.popleft()
+            window.append((timestamp, event))
+            if len(window) >= threshold:
+                alerts.append({
+                    "rule_id": "DET-001",
+                    "severity": "Medium",
+                    "source_ip": ip,
+                    "event_name": "ConsoleLogin",
+                    "event_time": event["eventTime"],
+                    "event_ids": [record.get("eventID")
+                                  for _, record in window],
+                    "description": (
+                        f"{len(window)} failed console logins "
+                        f"from {ip} within {window_minutes} minutes."
+                    )
+                })
+                break
     return alerts
