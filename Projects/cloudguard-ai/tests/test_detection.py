@@ -1,7 +1,7 @@
 
 from cloudguard.detection import detect_stop_logging
 from cloudguard.detection import detect_failed_login_bursts
-
+from cloudguard.detection import detect_root_login_without_mfa
 def test_detect_stop_logging():
     event = {
         "eventID": "test-001",
@@ -92,3 +92,39 @@ def test_failed_logins_outside_time_window():
     alerts = detect_failed_login_bursts(events)
 
     assert len(alerts) == 0
+
+def test_root_login_without_mfa():
+    """Detect a successful root login without MFA."""
+
+    event = {
+        "eventID": "root-001",
+        "eventSource": "signin.amazonaws.com",
+        "eventName": "ConsoleLogin",
+        "userIdentity": {
+            "type": "Root"
+        },
+        "responseElements": {
+            "ConsoleLogin": "Success"
+        },
+        "additionalEventData": {
+            "MFAUsed": "No"
+        }
+    }
+
+    alerts = detect_root_login_without_mfa([event])
+
+    assert len(alerts) == 1
+    assert alerts[0]["rule_id"] == "DET-002"
+    assert alerts[0]["severity"] == "High"
+    assert alerts[0]["event_id"] == "root-001"
+
+    # Verify that unrelated scenarios do not trigger alerts
+    for change in [
+        {"additionalEventData": {"MFAUsed": "Yes"}},
+        {"additionalEventData": {}},
+        {"responseElements": {"ConsoleLogin": "Failure"}},
+        {"userIdentity": {"type": "IAMUser"}}
+    ]:
+        modified_event = {**event, **change}
+
+        assert detect_root_login_without_mfa([modified_event]) == []

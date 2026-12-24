@@ -32,7 +32,7 @@ def detect_stop_logging(events):
             ),
             "source_ip": event.get("sourceIPAddress", "Unknown"),
             "event_time": event.get("eventTime", "Unknown"),
-            "description": ("CloudTrail StopLogging was recorded"
+            "description": ("CloudTrail StopLogging was recorded "
                             "without an API error. Investigate whether security logging was disabled")
                 
         }
@@ -93,4 +93,41 @@ def detect_failed_login_bursts(events, threshold=5, window_minutes=10):
                     )
                 })
                 break
+    return alerts
+
+def detect_root_login_without_mfa(events):
+    # detect successful AWS root logins without MFA
+    alerts = []
+    for event in events: # check the AWS sign-in service
+        if event.get("eventSource") != "signin.amazonaws.com":
+            continue
+        if event.get("eventName") != "ConsoleLogin": # check for console login activity
+            continue
+        if event.get("errorCode"):
+            continue
+
+        # extract nested cloudtrail info
+        identity = event.get("userIdentity")
+        response = event.get("responseElements")
+        extra = event.get("additionalEventData")
+
+        # check whether login is root
+        if not isinstance(identity, dict) or identity.get("type") != "Root":
+            continue
+        if not isinstance(response, dict) or response.get("ConsoleLogin") != "Success": # check whether login is successful
+            continue
+        if not isinstance(extra, dict) or extra.get("MFAUsed") != "No":
+            continue
+
+        # Generate security alert
+        alerts.append({
+            "rule_id": "DET-002",
+            "severity": "High",
+            "event_id": event.get("eventID"),
+            "event_name": "ConsoleLogin",
+            "principal": identity.get("arn") or "Root",
+            "source_ip": event.get("sourceIPAddress", "Unknown"),
+            "event_time": event.get("eventTime"),
+            "description": "AWS root user signed in without MFA"
+        })
     return alerts

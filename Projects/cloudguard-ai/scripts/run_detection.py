@@ -1,6 +1,10 @@
 
 from cloudguard.ingestion import load_cloudtrail_logs
-from cloudguard.detection import detect_stop_logging
+from cloudguard.detection import (
+    detect_stop_logging,
+    detect_failed_login_bursts,
+    detect_root_login_without_mfa
+)
 
 
 def main():
@@ -12,7 +16,11 @@ def main():
     print(f"Loaded {len(events)} CloudTrail events.")
 
     # Analyze events for suspicious activity
-    alerts = detect_stop_logging(events)
+    alerts = []
+
+    alerts.extend(detect_stop_logging(events))
+    alerts.extend(detect_failed_login_bursts(events))
+    alerts.extend(detect_root_login_without_mfa(events))
 
     print(f"Security alerts detected: {len(alerts)}")
 
@@ -21,7 +29,7 @@ def main():
         print(f"Rule: {alert['rule_id']}")
         print(f"Severity: {alert['severity']}")
         print(f"Event: {alert['event_name']}")
-        print(f"User: {alert['principal']}")
+        print(f"User: {alert.get('principal', 'Unknown')}")
         print(f"IP: {alert['source_ip']}")
         print(f"Reason: {alert['description']}")
 
