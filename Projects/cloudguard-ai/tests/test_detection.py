@@ -2,6 +2,7 @@
 from cloudguard.detection import detect_stop_logging
 from cloudguard.detection import detect_failed_login_bursts
 from cloudguard.detection import detect_root_login_without_mfa
+from cloudguard.detection import detect_admin_policy_attachment
 def test_detect_stop_logging():
     event = {
         "eventID": "test-001",
@@ -128,3 +129,54 @@ def test_root_login_without_mfa():
         modified_event = {**event, **change}
 
         assert detect_root_login_without_mfa([modified_event]) == []
+
+def test_admin_policy_attachment():
+    """Test administrator policy attachment detection."""
+
+    event = {
+        "eventID": "admin-001",
+        "eventSource": "iam.amazonaws.com",
+        "eventName": "AttachUserPolicy",
+        "userIdentity": {
+            "userName": "demo-admin"
+        },
+        "requestParameters": {
+            "userName": "demo-user",
+            "policyArn": "arn:aws:iam::aws:policy/AdministratorAccess"
+        }
+    }
+
+    # Scenario 2: Failed permission change
+    denied = {
+        **event,
+        "eventID": "admin-002",
+        "errorCode": "AccessDenied"
+    }
+
+    # Scenario 3: Read-only policy attachment
+    read_only = {
+        **event,
+        "eventID": "admin-003",
+        "requestParameters": {
+            "userName": "demo-user",
+            "policyArn": "arn:aws:iam::aws:policy/ReadOnlyAccess"
+        }
+    }
+
+    # Scenario 4: Missing request parameters
+    missing = {
+        **event,
+        "eventID": "admin-004",
+        "requestParameters": None
+    }
+
+    alerts = detect_admin_policy_attachment(
+        [denied, event, read_only, missing]
+    )
+
+    assert len(alerts) == 1
+    assert alerts[0]["event_id"] == "admin-001"
+    assert alerts[0]["rule_id"] == "DET-004"
+    assert alerts[0]["severity"] == "High"
+    assert alerts[0]["principal"] == "demo-admin"
+    assert alerts[0]["target_user"] == "demo-user"

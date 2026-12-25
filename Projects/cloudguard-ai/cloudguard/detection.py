@@ -131,3 +131,40 @@ def detect_root_login_without_mfa(events):
             "description": "AWS root user signed in without MFA"
         })
     return alerts
+
+def detect_admin_policy_attachment(events):
+    # detect administrator access attachments to IAM users 
+    alerts = []
+    admin_arn = "arn:aws:iam::aws:policy/AdministratorAccess" # identifies an AWS resource
+    for event in events:
+        if event.get("eventSource") != "iam.amazonaws.com": # check whether events came from IAM
+            continue
+        if event.get("eventName") != "AttachUserPolicy": # check for policy attachment
+            continue
+        if event.get("errorCode") or event.get("errorMessage"): # ignore operations with recorded errors
+            continue
+        parameters = event.get("requestParameters") # contain information about what was requested
+        if not isinstance(parameters, dict) or parameters.get("policyArn") != admin_arn:
+            continue # verify that administrator access was requested
+        identity = event.get("userIdentity") # identify who performed the operation
+        if not isinstance(identity, dict):
+            identity = {}
+        target = parameters.get("userName") or "Unknown" # identify who received the priviliges
+        alerts.append({
+            "rule_id": "DET-004",
+            "severity": "High",
+            "event_id": event.get("eventID"),
+            "event_name": "AttachUserPolicy",
+            "principal": (
+                identity.get("userName")
+                or identity.get("arn") or "Unknown"
+            ),
+            "target_user": target,
+            "source_ip": event.get("sourceIPAddress", "Unknown"),
+            "event_time": event.get("eventTime"),
+            "description": (
+                f"AdministratorAccess attachment recorded "
+                f"for {target}. Verify approval"
+            )
+        })
+    return alerts

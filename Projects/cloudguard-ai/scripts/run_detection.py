@@ -3,9 +3,9 @@ from cloudguard.ingestion import load_cloudtrail_logs
 from cloudguard.detection import (
     detect_stop_logging,
     detect_failed_login_bursts,
-    detect_root_login_without_mfa
+    detect_root_login_without_mfa,
+    detect_admin_policy_attachment
 )
-
 
 def main():
 
@@ -21,6 +21,7 @@ def main():
     alerts.extend(detect_stop_logging(events))
     alerts.extend(detect_failed_login_bursts(events))
     alerts.extend(detect_root_login_without_mfa(events))
+    alerts.extend(detect_admin_policy_attachment(events))
 
     print(f"Security alerts detected: {len(alerts)}")
 
@@ -32,6 +33,8 @@ def main():
         print(f"User: {alert.get('principal', 'Unknown')}")
         print(f"IP: {alert['source_ip']}")
         print(f"Reason: {alert['description']}")
+        if "target_user" in alert:
+            print(f"Target User: {alert['target_user']}")
 
 
 if __name__ == "__main__":
