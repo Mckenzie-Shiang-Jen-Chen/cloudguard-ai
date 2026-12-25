@@ -3,6 +3,7 @@ from cloudguard.detection import detect_stop_logging
 from cloudguard.detection import detect_failed_login_bursts
 from cloudguard.detection import detect_root_login_without_mfa
 from cloudguard.detection import detect_admin_policy_attachment
+from cloudguard.detection import detect_root_access_key_creation
 def test_detect_stop_logging():
     event = {
         "eventID": "test-001",
@@ -180,3 +181,56 @@ def test_admin_policy_attachment():
     assert alerts[0]["severity"] == "High"
     assert alerts[0]["principal"] == "demo-admin"
     assert alerts[0]["target_user"] == "demo-user"
+
+def test_root_access_key_creation():
+    """Test access key creation performed by root."""
+
+    # Scenario 1: Root creates an access key
+    root = {
+        "eventID": "key-001",
+        "eventSource": "iam.amazonaws.com",
+        "eventName": "CreateAccessKey",
+        "userIdentity": {
+            "type": "Root"
+        },
+        "requestParameters": {
+            "userName": "demo-user"
+        }
+    }
+
+    # Scenario 2: Access denied
+    denied = {
+        **root,
+        "eventID": "key-002",
+        "errorCode": "AccessDenied"
+    }
+
+    # Scenario 3: Regular IAM user
+    iam = {
+        **root,
+        "eventID": "key-003",
+        "userIdentity": {
+            "type": "IAMUser"
+        }
+    }
+
+    # Scenario 4: Root request without a named recipient
+    unnamed = {
+        **root,
+        "eventID": "key-004",
+        "requestParameters": None
+    }
+
+    alerts = detect_root_access_key_creation(
+        [denied, root, iam, unnamed]
+    )
+
+    assert [a["event_id"] for a in alerts] == [
+        "key-001", "key-004"
+    ]
+
+    assert alerts[0]["rule_id"] == "DET-005"
+    assert alerts[0]["severity"] == "High"
+    assert alerts[0]["principal"] == "Root"
+    assert alerts[0]["target_user"] == "demo-user"
+    assert alerts[1]["target_user"] == "Unspecified"

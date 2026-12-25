@@ -168,3 +168,34 @@ def detect_admin_policy_attachment(events):
             )
         })
     return alerts
+
+def detect_root_access_key_creation(events):
+    # detect access key creation request made by root
+    alerts = []
+    for event in events:
+        if event.get("eventSource") != "iam.amazonaws.com":
+            continue # check whether events came from aws
+        if event.get("eventName") != "CreateAccessKey":
+            continue # check access key creation
+        if event.get("errorCode") or event.get("errorMessage"):
+            continue
+        identity = event.get("userIdentity")
+        if not isinstance(identity, dict) or identity.get("type") != "Root":
+            continue
+        parameters = event.get("requestParameters")
+        if isinstance(parameters, dict): # prevent detection engine crash
+            target = parameters.get("userName")
+        else:
+            target = None
+        alerts.append({
+            "rule_id": "DET-005",
+            "severity": "High",
+            "event_id": event.get("eventID"),
+            "event_name": "CreateAccessKey",
+            "principal": identity.get("arn") or "Root",
+            "target_user": target or "Unspecified",
+            "source_ip": event.get("sourceIPAddress", "Unknown"),
+            "event_time": event.get("eventTime"),
+            "description": ("Root called CreateAccessKey with no recorded error")
+        })
+    return alerts

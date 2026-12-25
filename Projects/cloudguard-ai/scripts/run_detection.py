@@ -4,7 +4,8 @@ from cloudguard.detection import (
     detect_stop_logging,
     detect_failed_login_bursts,
     detect_root_login_without_mfa,
-    detect_admin_policy_attachment
+    detect_admin_policy_attachment,
+    detect_root_access_key_creation
 )
 
 def main():
@@ -22,6 +23,7 @@ def main():
     alerts.extend(detect_failed_login_bursts(events))
     alerts.extend(detect_root_login_without_mfa(events))
     alerts.extend(detect_admin_policy_attachment(events))
+    alerts.extend(detect_root_access_key_creation(events))
 
     print(f"Security alerts detected: {len(alerts)}")
 
